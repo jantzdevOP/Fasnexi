@@ -1,0 +1,89 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: latest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Prettier check
+        run: pnpm --filter @fasnexi/api exec prettier --check --ignore-path ../../.gitignore "**/*.{ts,tsx,json,md}"
+      - name: Lint
+        run: pnpm lint -- --max-warnings=0
+      - name: Type check
+        run: pnpm type-check
+      - name: Test
+        run: pnpm test
+      - name: Build
+        run: pnpm build
+
+  bundle-size:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: latest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm build
+      - name: Verify API bundle growth
+        run: |
+          CURRENT=$(du -sb apps/api/.next | cut -f1 || echo 0)
+          BASELINE=$(cat .github/bundle-baseline-bytes.txt || echo 0)
+          if [ "$BASELINE" -eq 0 ]; then
+            echo "No baseline available; skipping bundle-size check"
+            exit 0
+          fi
+          DELTA=$(( (CURRENT-BASELINE) * 100 / BASELINE ))
+          echo "Current bundle bytes: ${CURRENT}"
+          echo "Baseline bundle bytes: ${BASELINE}"
+          echo "Delta: ${DELTA}%"
+          if [ "$DELTA" -gt 20 ]; then
+            echo "Bundle increased more than 20%"
+            exit 1
+          fi
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: latest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
+      - name: Gitleaks scan
+        uses: gitleaks/gitleaks-action@v2
